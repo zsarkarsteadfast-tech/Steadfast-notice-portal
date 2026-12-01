@@ -877,7 +877,7 @@ function render(){
   var sl=secList();if(sl.indexOf(section)<0)section=sl[0]||"";
   document.querySelectorAll("#sects button").forEach(function(b){var s=b.dataset.s;b.className=(sl.indexOf(s)<0?"hide ":"")+(s===section?"on":"")});
   $("noAcc").className=sl.length?"empty hide":"empty";
-  contentTabs().map(function(tab){return tab.id;}).concat(["admin"]).forEach(function(s){var panel=$("p"+s.charAt(0).toUpperCase()+s.slice(1));if(panel)panel.className=s===section?"":"hide"});
+  contentTabs().map(function(tab){return tab.id;}).concat(["admin","qaOnly"]).forEach(function(s){var panel=$("p"+s.charAt(0).toUpperCase()+s.slice(1));if(panel)panel.className=s===section?"":"hide"});
   if(section==="notice")renderNotice();else if(section==="faq")renderFaq();else if(section==="sop")renderSop();else if(section==="ranking")renderRanking();else if(section==="sheets")renderSheets();else if(section==="admin")renderAdmin();else if(section==="qaOnly")renderQaPanel();
   if(LIVE&&me)ensureSection();
 }
