@@ -9,6 +9,8 @@
  */
 var FIRST_ADMIN = PropertiesService.getScriptProperties().getProperty('PORTAL_FIRST_ADMIN') || ''; // private setup configuration
 var SHEET_ID = PropertiesService.getScriptProperties().getProperty('PORTAL_SHEET_ID') || '';
+var QA_DATA_SHEET_ID = '1_Pb32Lc3lhceT1aCNUVekZAakmkYxjGoDjYarKaamwM';
+var QA_DATA_GID = 0;
 // Any valid email may request access; an admin must approve it.
 var TZ        = 'Asia/Dhaka';
 var NOTICE_TABS = [{tab: 'SFC Notice', group: 'cs'}, {tab: 'QA Follow-up', group: 'qa'}];   // cs = CS Official Notice, qa = QA Follow-up
@@ -43,6 +45,8 @@ function handle_(req) {
   if (req.action === 'changePassword') return lock_(function () { return changePassword_(req, user); });
 
   switch (req.action) {
+    case 'verifyQaCode': return verifyQaCode_(req,user);
+    case 'getQaData': return getQaData_(req,user);
     case 'load': return load_(user);
     case 'loadSection': return sectionData_(req, user);
     case 'translateNotices': return translateNotices_(req,user);
@@ -58,7 +62,7 @@ function handle_(req) {
     case 'deleteFaq': return lock_(function () { return deleteFaq_(req, user); });
     case 'saveFaq': return lock_(function () { return saveFaq_(req, user); });
   }
-  if (user.role !== 'admin') fail_('forbidden', 'Admins only');
+  if (user.role !== 'admin' && user.role !== 'superadmin') fail_('forbidden', 'Admins only');
   switch (req.action) {
     case 'saveAnnouncement': return lock_(function(){return saveAnnouncement_(req,user);});
     case 'saveNotice': return lock_(function () { return saveNotice_(req, user); });
@@ -312,7 +316,8 @@ function userTabPermissions_(r){
   return legacy;
 }
 function canTab_(user,id){
-  if(id==='admin')return user.role==='admin';
+  if(id==='admin')return user.role==='admin'||user.role==='superadmin';
+  if(id==='qaOnly')return !!user.qaAccess;
   if(user.role!=='viewer')return true;
   var p=user.perms||{},sections=p.sections;
   if(sections&&Object.prototype.hasOwnProperty.call(sections,id))return !!sections[id];
@@ -324,12 +329,15 @@ function canTab_(user,id){
 
 function userOf_(r) {
   var role = s_(r.role).trim().toLowerCase();
-  if (role !== 'admin' && role !== 'editor') role = 'viewer';
+  var email = s_(r.email).trim().toLowerCase();
+  if (email === String(FIRST_ADMIN||'').trim().toLowerCase()) role = 'superadmin';
+  if (['superadmin','admin','editor'].indexOf(role) < 0) role = 'viewer';
   var st = s_(r.status).trim().toLowerCase();
   if (st !== 'pending' && st !== 'blocked') st = 'active';
   return {
     email: s_(r.email).trim().toLowerCase(), name: s_(r.name).trim(), role: role, status: st,
     perms: userTabPermissions_(r),
+    qaAccess: yes_(r.qa_access),
     req: s_(r.requested_at)
   };
 }
@@ -420,9 +428,14 @@ function load_(user) {
     sops:can('sop')?shared.sops:[],sopCategories:can('sop')?shared.sopCategories:[],ranking:can('ranking')?shared.ranking:{years:[],entries:[],issues:[]},
     sheets:links,police:policeAllowed?shared.police:null,policeMeta:policeAllowed?shared.policeMeta:null,
     permissionsVersion:2,tabCatalog:portalTabs_(),announcementConfig:can('n')||user.role==='admin'?announcementConfig_():{mode:'off'},ticker:shared.ticker,reports:reports_(user),users:null,resetRequests:[],history:[]};
-  if(user.role==='admin'){d.users=users_();d.resetRequests=resetRequests_();d.history=portalCached_('history',history_);}
+  if(user.role==='admin'||user.role==='superadmin'){d.users=users_();d.resetRequests=resetRequests_();d.history=portalCached_('history',history_);}
   return d;
 }
+
+
+function qaAllowed_(u){if(!u||u.status!=='active'||!u.qaAccess)fail_('forbidden','QA access is not enabled');}
+function verifyQaCode_(req,u){qaAllowed_(u);var c=CacheService.getScriptCache(),k='qa-attempt:'+digest_(u.email),n=Number(c.get(k)||0);if(n>=5)fail_('rate','Too many attempts');var code=PropertiesService.getScriptProperties().getProperty('QA_ACCESS_CODE')||'';if(!code)fail_('server','Set QA_ACCESS_CODE in Script Properties');if(String(req.code||'')!==code){c.put(k,String(n+1),900);fail_('credentials','Incorrect QA code');}c.remove(k);var token=Utilities.getUuid()+Utilities.getUuid();c.put('qa-session:'+digest_(token),JSON.stringify({email:u.email}),900);ensureTab_(ss_(),'QA Access Log',['event_at','email','event','result']).appendRow([now_(),u.email,'Unlock','Success']);return {ok:true,qaToken:token};}
+function getQaData_(req,u){qaAllowed_(u);var raw=CacheService.getScriptCache().get('qa-session:'+digest_(String(req.qaToken||'')));if(!raw||JSON.parse(raw).email!==u.email)fail_('auth','QA session expired');var sh=SpreadsheetApp.openById(QA_DATA_SHEET_ID).getSheetById(QA_DATA_GID);if(!sh)fail_('server','QA sheet gid 0 not found');var v=sh.getDataRange().getDisplayValues();if(v.length<2)return {ok:true,rows:[],updatedAt:now_()};var h=v[0].map(function(x){return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');}),a={timestamp:['timestamp','date','datetime'],callerNumber:['callersnumber','callernumber','phonenumber'],ibAgent:['ibagent','agentname','agent'],queryType:['querytype','fcrnfcr'],generalQuery:['generalquery','querycategory'],complainType:['complaintype','complaintcategory','complaint'],merchantId:['merchantid'],consignmentId:['consignmentid'],agentComment:['ibcomments','agentcomment','comments']},ix={};Object.keys(a).forEach(function(k){ix[k]=h.findIndex(function(x){return a[k].indexOf(x)>-1;});});var rows=v.slice(1).map(function(r,i){var o={_row:i+2};Object.keys(ix).forEach(function(k){o[k]=ix[k]>=0?r[ix[k]]:'';});return o;}).filter(function(o){return Object.keys(o).some(function(k){return k!=='_row'&&o[k];});});return {ok:true,rows:rows.slice(-1500).reverse(),updatedAt:now_(),total:rows.length};}
 
 /* ------------------------------ writes ------------------------------ */
 function delReports_(nid) {
@@ -475,7 +488,8 @@ function saveTicker_(msgs) {
 function saveUser_(req, me) {
   var email = s_(req.email).trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail_('bad', 'Bad email');
-  var role = ['viewer', 'editor', 'admin'].indexOf(req.role) > -1 ? req.role : 'viewer';
+  var role = ['viewer', 'editor', 'admin','superadmin'].indexOf(req.role) > -1 ? req.role : 'viewer';
+  if(role==='superadmin' && me.role!=='superadmin') fail_('forbidden','Only Super Admin can assign Super Admin');
   var st = ['active', 'blocked'].indexOf(req.status) > -1 ? req.status : 'active';
   if (email === me.email && (role !== 'admin' || st !== 'active')) fail_('self', 'You cannot block or demote yourself');
   var p = req.perms || {}, ids = p.ids === 'all' ? 'all' : (p.ids || []).map(Number).filter(isFinite).join(',');
@@ -484,18 +498,21 @@ function saveUser_(req, me) {
   var d = readTab_(tab_('Users')), row = null;
   d.rows.forEach(function (r) { if (s_(r.email).trim().toLowerCase() === email) row = r; });
   var keep = row ? s_(row.name) : '';
+  if(row && s_(row.role).toLowerCase()==='superadmin' && me.role!=='superadmin') fail_('forbidden','Only Super Admin can manage Super Admin');
+  var qaAccess = me.role==='superadmin' ? !!req.qaAccess : (row ? yes_(row.qa_access) : false);
   if(!sections){sections=row?userTabPermissions_(row).sections:{sop:true,ranking:true};sections.notice=!!p.n;sections.faq=!!p.f;sections.sheets=!!p.s;}
   p.n=!!sections.notice;p.f=!!sections.faq;p.s=!!sections.sheets;
   var future=Object.prototype.hasOwnProperty.call(p,'futureTabs')?!!p.futureTabs:row?yes_(row.future_tabs):false;
-  ['tab_permissions','future_tabs'].forEach(function(key){if(d.cols[key]===undefined){var col=d.sh.getLastColumn();d.sh.getRange(1,col+1).setValue(key==='tab_permissions'?'Tab Permissions':'Future Tabs');d.cols[key]=col;}});
+  ['tab_permissions','future_tabs','qa_access'].forEach(function(key){if(d.cols[key]===undefined){var col=d.sh.getLastColumn();d.sh.getRange(1,col+1).setValue(key==='tab_permissions'?'Tab Permissions':key==='future_tabs'?'Future Tabs':'QA Access');d.cols[key]=col;}});
   var vals = [email, role, keep, st, yn(p.n), yn(p.f), yn(p.s), ids, ''];
   if (row) { vals[8] = s_(row.requested_at); d.sh.getRange(row._row, 1, 1, vals.length).setNumberFormat('@').setValues([vals]); }
   else d.sh.appendRow(vals);
   var targetRow=row?row._row:d.sh.getLastRow();
   d.sh.getRange(targetRow,d.cols.tab_permissions+1).setNumberFormat('@').setValue(JSON.stringify(sections));
   d.sh.getRange(targetRow,d.cols.future_tabs+1).setValue(yn(future));
+  d.sh.getRange(targetRow,d.cols.qa_access+1).setValue(yn(qaAccess));
   requestUsers_=null;
-  return {ok:true,changes:{user:userOf_({email:email,role:role,name:keep,status:st,notice:yn(p.n),faq:yn(p.f),sheets:yn(p.s),sheet_ids:ids,requested_at:vals[8],tab_permissions:JSON.stringify(sections),future_tabs:yn(future)})}};
+  return {ok:true,changes:{user:userOf_({email:email,role:role,name:keep,status:st,notice:yn(p.n),faq:yn(p.f),sheets:yn(p.s),sheet_ids:ids,requested_at:vals[8],tab_permissions:JSON.stringify(sections),future_tabs:yn(future),qa_access:yn(qaAccess)})}};
 }
 function deleteUser_(req, me) {
   var email = s_(req.email).trim().toLowerCase();
@@ -519,7 +536,7 @@ function ensureTab_(ss, name, headers) {
 }
 function setup() {
   var ss = ss_();
-  var users = ensureTab_(ss, 'Users', ['email', 'role', 'name', 'status', 'notice', 'faq', 'sheets', 'sheet_ids', 'requested_at']);
+  var users = ensureTab_(ss, 'Users', ['email', 'role', 'name', 'status', 'notice', 'faq', 'sheets', 'sheet_ids', 'requested_at','Tab Permissions','Future Tabs','QA Access']);
   ensureTab_(ss, 'Reports', ['id', 'notice_id', 'reported_by', 'note', 'date']);
   ensureTab_(ss, 'FAQ Edits', ['faq_id', 'cat', 'q', 'a', 'updated_by', 'updated_at', 'source_revision', 'status']);
   ensureTab_(ss, 'Edit History', ['event_at', 'actor_email', 'actor_name', 'action', 'target_type', 'target_id', 'title', 'details', 'tab']);
@@ -527,7 +544,8 @@ function setup() {
   var tk = ensureTab_(ss, 'Ticker', ['message']);
   var links = ensureTab_(ss, 'Links', ['id', 'category', 'title', 'description', 'url', 'type']);
   var hasAdmin = users.getLastRow() > 1 && readTab_(users).rows.some(function (r) { return s_(r.email).trim().toLowerCase() === FIRST_ADMIN; });
-  if (!hasAdmin) users.appendRow([FIRST_ADMIN, 'admin', '', 'active', 'yes', 'yes', 'yes', 'all', '']);
+  if (!hasAdmin) users.appendRow([FIRST_ADMIN, 'superadmin', '', 'active', 'yes', 'yes', 'yes', 'all', '', '{}', 'no', 'yes']);
+  else { readTab_(users).rows.forEach(function(r){if(s_(r.email).trim().toLowerCase()===String(FIRST_ADMIN||'').trim().toLowerCase()){users.getRange(r._row,2).setValue('superadmin');users.getRange(r._row,users.getLastColumn()).setValue('yes');}}); }
   if (tk.getLastRow() < 2) tk.getRange(2, 1, 2, 1).setValues([['📢 প্রতিদিন কাজ শুরুর আগে নতুন নোটিশ দেখে নিন'], ['🚩 পুরনো বা ভুল নোটিশ দেখলে ফ্ল্যাগ আইকন দিয়ে জানান']]);
   if (links.getLastRow() < 2) {
     var base = ss.getUrl().replace(/\/edit.*$/, '/edit'), gid = function (n) { var s = ss.getSheetByName(n); return s ? base + '#gid=' + s.getSheetId() : base; };
