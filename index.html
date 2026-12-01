@@ -430,10 +430,12 @@ body{font-weight:400}
   <button data-s="sop"><span aria-hidden="true">▤</span><span data-i="sSop">SOP</span></button>
   <button data-s="ranking" title="Yearly Ranking"><span aria-hidden="true">🏆</span><span data-i="sRanking">Ranking</span></button>
   <button data-s="sheets"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/></svg><span data-i="sSheets"></span></button>
+  <button data-s="qaOnly" class="hide"><span aria-hidden="true">🔒</span><span>QA Only</span></button>
   <button data-s="admin" class="hide"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span data-i="sAdmin"></span></button>
  </div>
  <div class="empty hide" id="noAcc" data-i="noAcc"></div>
 
+ <section id="pQaOnly" class="hide"><div class="head"><div><h1>QA Only</h1><p>Agent FCR / NFCR response records · Live updates</p></div><button class="btn sm" id="qaReload">Refresh</button></div><div id="qaStatus" class="empty">Enter QA access code.</div><input id="qaSearch" type="search" placeholder="Search agent, caller, merchant or comment"><div id="qaTableWrap"></div></section>
  <section id="pNotice">
   <div class="head"><svg class="t"><use href="#tr"/></svg><div><h1 data-i="title"></h1><p id="nsub"></p></div><button class="btn hide" id="newBtn" data-i="new"></button></div>
   <div class="seg wide" id="nGroups"><button data-g="cs"></button><button data-g="qa"></button></div>
@@ -494,7 +496,8 @@ body{font-weight:400}
 <dialog id="sdlg"><div class="dlg"><h2 id="sdTitle"></h2><label data-i="shN"></label><input id="shN"><div class="row"><div><label data-i="lc"></label><select id="shC"></select></div><div></div></div><input id="shCn" class="hide"><label data-i="shU"></label><input id="shU" type="url" placeholder="https://docs.google.com/spreadsheets/..."><label data-i="shD"></label><textarea id="shD" rows="3"></textarea><div class="acts"><button class="btn line" id="sCancel" data-i="cancel"></button><button class="btn" id="sSave" data-i="save"></button></div></div></dialog>
 <dialog id="udlg"><div class="dlg"><h2 id="udTitle"></h2>
  <label data-i="uEmail"></label><input id="uEm" type="email" placeholder="name@steadfast.com.bd">
- <div class="row"><div><label data-i="uRole"></label><select id="uRole"><option value="viewer"></option><option value="editor"></option><option value="admin"></option></select></div><div><label data-i="uStatus"></label><select id="uSt"><option value="active"></option><option value="blocked"></option></select></div></div>
+ <div class="row"><div><label data-i="uRole"></label><select id="uRole"><option value="viewer"></option><option value="editor"></option><option value="admin"></option><option value="superadmin">Super Admin</option></select></div><div><label data-i="uStatus"></label><select id="uSt"><option value="active"></option><option value="blocked"></option></select></div></div>
+ <label class="ck hide" id="qaGrantWrap" style="margin:10px 0"><input type="checkbox" id="uQaAccess"><span>Grant QA Only access</span></label>
  <div id="uPerm" class="perm">
   <label class="ck all"><input type="checkbox" id="pAll"><span data-i="pAll"></span></label>
   <label class="ck"><input type="checkbox" id="pN"><span data-i="sNotice"></span></label>
@@ -514,7 +517,7 @@ body{font-weight:400}
 <script>
 var CFG={API_URL:"https://script.google.com/macros/s/AKfycbwmrkUra5GJURdGMVVl0_7WPYZCjHFvOpKvzBwOPUKkuu2GaiXhQsgmXcTQQhIrgMgVPA/exec",CLIENT_ID:"PASTE_GOOGLE_CLIENT_ID_HERE"};
 var LIVE=/^https:\/\/script\.google\.com\//.test(CFG.API_URL);
-var authToken="";var pending=0,police=null,policeOpen=false,faqCat="all",editHistory=[];
+var authToken="",qaToken="",qaRows=[];var pending=0,police=null,policeOpen=false,faqCat="all",editHistory=[];
 var policeShowAllActive=false,policeMeta=null;
 var sops=[],sopCategories=[],sopCategory="",adminUserGroup="users";
 var ranking={years:[],entries:[],issues:[]},rankingDepartment="IB",rankingYear=null,rankingSelectedKey=null;
@@ -590,8 +593,9 @@ var sheets=[
 if(LIVE){notices=[];reports=[];faqs=[];sheets=[];ticker=[];users=[]}
 var $=function(i){return document.getElementById(i)};
 function t(k){return T[lang][k]}
-function isEd(){return role==="editor"||role==="admin"}
-function isAdmin(){return role==="admin"}
+function isEd(){return role==="editor"||role==="admin"||role==="superadmin"}
+function isAdmin(){return role==="admin"||role==="superadmin"}
+function isSuperAdmin(){return role==="superadmin"}
 var permissionsVersion=0,tabCatalog=[];
 function viewerTabAllowed(p,id){
   if(id==='admin')return false;p=p||{};
@@ -607,7 +611,7 @@ function contentTabs(){
     return {id:id,label:item?(lang==='bn'?item.bn:item.en):label?label.textContent.trim():b.textContent.trim()};
   }).filter(function(t){return t.id!=='admin';});
 }
-function can(s){return s==='admin'?isAdmin():isEd()||!!curU&&viewerTabAllowed(curU.perms,s);}
+function can(s){if(s==='admin')return isAdmin();if(s==='qaOnly')return !!curU&&!!curU.qaAccess;return isEd()||!!curU&&viewerTabAllowed(curU.perms,s);}
 function visSheets(){if(isEd())return sheets;var p=(curU&&curU.perms)||{};if(!p.s)return [];return p.ids==="all"?sheets:sheets.filter(function(s){return p.ids.indexOf(s.id)>-1})}
 function secList(){var l=contentTabs().map(function(t){return t.id;}).filter(can);if(isAdmin())l.push("admin");return l}
 function findU(e){return users.filter(function(u){return u.email===e})[0]}
@@ -874,9 +878,15 @@ function render(){
   document.querySelectorAll("#sects button").forEach(function(b){var s=b.dataset.s;b.className=(sl.indexOf(s)<0?"hide ":"")+(s===section?"on":"")});
   $("noAcc").className=sl.length?"empty hide":"empty";
   contentTabs().map(function(tab){return tab.id;}).concat(["admin"]).forEach(function(s){var panel=$("p"+s.charAt(0).toUpperCase()+s.slice(1));if(panel)panel.className=s===section?"":"hide"});
-  if(section==="notice")renderNotice();else if(section==="faq")renderFaq();else if(section==="sop")renderSop();else if(section==="ranking")renderRanking();else if(section==="sheets")renderSheets();else if(section==="admin")renderAdmin();
+  if(section==="notice")renderNotice();else if(section==="faq")renderFaq();else if(section==="sop")renderSop();else if(section==="ranking")renderRanking();else if(section==="sheets")renderSheets();else if(section==="admin")renderAdmin();else if(section==="qaOnly")renderQaPanel();
   if(LIVE&&me)ensureSection();
 }
+
+function renderQaPanel(){if(!curU||!curU.qaAccess){section='notice';render();return;}if(!qaToken){$('qaStatus').textContent='QA access code required.';return;}loadQaData();}
+function loadQaData(){if(!qaToken||section!=='qaOnly')return;api('getQaData',{qaToken:qaToken}).then(function(d){qaRows=d.rows||[];drawQaTable();$('qaStatus').textContent='Live · '+(d.total||qaRows.length)+' records · Updated '+(d.updatedAt||'');}).catch(function(e){if(e.code==='auth'){qaToken='';$('qaStatus').textContent='QA session expired. Re-enter code.';}else $('qaStatus').textContent=e.message||'Unable to load QA data';});}
+function drawQaTable(){var q=($('qaSearch').value||'').toLowerCase(),cols=[['timestamp','Timestamp'],['callerNumber',"Caller’s Number"],['ibAgent','IB Agent'],['queryType','Query Type'],['generalQuery','General Query'],['complainType','Complain Type'],['merchantId','Merchant ID'],['consignmentId','Consignment ID'],['agentComment','Agent Comment']];var rows=qaRows.filter(function(r){return cols.some(function(c){return String(r[c[0]]||'').toLowerCase().indexOf(q)>-1;});});$('qaTableWrap').innerHTML='<div style="overflow:auto"><table style="min-width:1100px;width:100%;border-collapse:collapse"><thead><tr>'+cols.map(function(c){return '<th style="text-align:left;padding:10px;border-bottom:1px solid var(--line)">'+c[1]+'</th>';}).join('')+'</tr></thead><tbody>'+rows.map(function(r){return '<tr>'+cols.map(function(c){return '<td style="padding:10px;border-bottom:1px solid var(--line);vertical-align:top">'+esc(r[c[0]]||'—')+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table></div>';}
+$('qaReload').onclick=loadQaData;$('qaSearch').oninput=drawQaTable;
+
 function fb(s){var i=document.createElement("textarea");i.value=s;document.body.appendChild(i);i.select();try{document.execCommand("copy");toast(t("copied"))}catch(e){toast("✗")}document.body.removeChild(i)}
 function copyTxt(x){try{navigator.clipboard.writeText(x).then(function(){toast(t("copied"))},function(){fb(x)})}catch(z){fb(x)}}
 function stamp(){return {by:edName,at:nowIso()}}
@@ -956,7 +966,7 @@ document.addEventListener("click",function(e){
   if(e.target.closest("[data-th]")||e.target.closest("[data-th-login]")){var r=document.documentElement,d=r.dataset.theme==="dark"||(!r.dataset.theme&&matchMedia("(prefers-color-scheme:dark)").matches);r.dataset.theme=d?"light":"dark";try{localStorage.setItem("noticeTheme",r.dataset.theme)}catch(x){}}
 });
 try{var savedTheme=localStorage.getItem("noticeTheme");if(savedTheme==="light"||savedTheme==="dark")document.documentElement.dataset.theme=savedTheme}catch(e){}
-$("sects").onclick=function(e){var b=e.target.closest("[data-s]");if(b){section=b.dataset.s;render()}};
+$("sects").onclick=function(e){var b=e.target.closest("[data-s]");if(b){section=b.dataset.s;if(section==="qaOnly"&&!qaToken){var code=window.prompt("Enter QA access code");if(code===null){section="notice";return}api("verifyQaCode",{code:code}).then(function(d){qaToken=d.qaToken;renderQaPanel()}).catch(function(err){toast(err.message||"QA access denied");section="notice";render()});}render()}};
 
 /* notices */
 
@@ -1188,7 +1198,7 @@ function openU(u){
   uEditEmail=u?u.email:null;
   $("udTitle").textContent=u?(u.status==="pending"?t("uApprove"):t("uManage")):t("uAdd");
   $("uEm").value=u?u.email:"";$("uEm").readOnly=!!u;
-  $("uRole").value=u?u.role:"viewer";$("uSt").value=u&&u.status==="blocked"?"blocked":"active";
+  $("uRole").value=u?u.role:"viewer";$("uRole").disabled=!isSuperAdmin();$("uRole").querySelector("option[value=superadmin]").disabled=!isSuperAdmin();$("uSt").value=u&&u.status==="blocked"?"blocked":"active";$("uQaAccess").checked=!!(u&&u.qaAccess);$("qaGrantWrap").classList.toggle("hide",!isSuperAdmin());
   var p=u?u.perms:{n:1,f:1,s:0,ids:[]};if(u&&u.status==="pending")p={n:1,f:1,s:0,ids:[]};
   var all=p.ids==="all";
   $("pN").checked=!!p.n;$("pF").checked=!!p.f;$("pS").checked=!!p.s;
@@ -1219,7 +1229,7 @@ $("uDel").onclick=function(){if(uEditEmail===me){toast(t("uSelf"));return}if(!co
 $("uSave").onclick=function(){
   var em=$("uEm").value.trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){toast(t("uBad"));return}
   var u=findU(em);if(uEditEmail===null&&u&&u.status!=="pending"){toast(t("uDup"));return}
-  var role=$("uRole").value,st=$("uSt").value;if(em===me&&(role!=="admin"||st!=="active")){toast(t("uSelf"));return}
+  var role=$("uRole").value,st=$("uSt").value;if(em===me&&((role!=="admin"&&role!=="superadmin")||st!=="active")){toast(t("uSelf"));return}
   var sids=[].slice.call(document.querySelectorAll("#pSl input")).filter(function(b){return b.checked}).map(function(b){return +b.dataset.sid});
   var perms={n:$("pN").checked?1:0,f:$("pF").checked?1:0,s:sids.length?1:0,ids:(sids.length&&sids.length===sheets.length)?"all":sids};
   if(permissionsVersion>=2){
@@ -1227,7 +1237,7 @@ $("uSave").onclick=function(){
     contentTabs().forEach(function(tab){var legacy={notice:'pN',faq:'pF',sheets:'pS'},box=legacy[tab.id]?$(legacy[tab.id]):document.querySelector('#pDynamicTabs input[data-tab="'+tab.id+'"]');sections[tab.id]=!!(box&&box.checked);});
     perms.sections=sections;perms.futureTabs=$('pFuture').checked;perms.s=$('pS').checked?1:0;
   }
-  if(LIVE){sync('saveUser',{email:em,role:role,status:st,perms:perms}).then(function(){$('udlg').close();}).catch(function(){});return;}
+  if(LIVE){sync('saveUser',{email:em,role:role,status:st,perms:perms,qaAccess:$('uQaAccess').checked}).then(function(){$('udlg').close();}).catch(function(){});return;}
   if(!u){u={email:em};users.push(u)}u.role=role;u.status=st;u.perms=perms;delete u.req;$("udlg").close();render();toast(t("saved"));
 };
 
@@ -1402,7 +1412,7 @@ function refresh(force){
 if(LIVE){
   var savedEmail=null;try{$("lgRemember").checked=localStorage.getItem("rememberMe")==="1";savedEmail=localStorage.getItem("email")||sessionStorage.getItem("email");authToken=localStorage.getItem("authToken")||sessionStorage.getItem("authToken")||"";if(savedEmail&&!$("lgEmail").value)$("lgEmail").value=savedEmail}catch(e){}
   if(savedEmail&&authToken)boot(savedEmail);
-  setInterval(function(){if(!document.hidden)refresh(false)},8000);
+  setInterval(function(){if(!document.hidden){refresh(false);if(section==="qaOnly"&&qaToken)loadQaData();}},8000);
   document.addEventListener("visibilitychange",function(){if(!document.hidden)refresh(false)});
 }
 $("lgShow").onchange=function(){$("lgPassword").type=this.checked?"text":"password"};
