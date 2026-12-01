@@ -1198,7 +1198,7 @@ function openU(u){
   uEditEmail=u?u.email:null;
   $("udTitle").textContent=u?(u.status==="pending"?t("uApprove"):t("uManage")):t("uAdd");
   $("uEm").value=u?u.email:"";$("uEm").readOnly=!!u;
-  $("uRole").value=u?u.role:"viewer";$("uRole").disabled=!isSuperAdmin();$("uRole").querySelector("option[value=superadmin]").disabled=!isSuperAdmin();$("uSt").value=u&&u.status==="blocked"?"blocked":"active";$("uQaAccess").checked=!!(u&&u.qaAccess);$("qaGrantWrap").classList.toggle("hide",!isSuperAdmin());
+  $("uRole").value=u?u.role:"viewer";$("uRole").querySelector("option[value=superadmin]").disabled=!isSuperAdmin();$("uSt").value=u&&u.status==="blocked"?"blocked":"active";$("uQaAccess").checked=!!(u&&u.qaAccess);$("qaGrantWrap").classList.toggle("hide",!isSuperAdmin());
   var p=u?u.perms:{n:1,f:1,s:0,ids:[]};if(u&&u.status==="pending")p={n:1,f:1,s:0,ids:[]};
   var all=p.ids==="all";
   $("pN").checked=!!p.n;$("pF").checked=!!p.f;$("pS").checked=!!p.s;
