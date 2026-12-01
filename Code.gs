@@ -517,6 +517,7 @@ function saveUser_(req, me) {
 function deleteUser_(req, me) {
   var email = s_(req.email).trim().toLowerCase();
   if (email === me.email) fail_('self', 'You cannot remove yourself');
+  var target=findUser_(email); if(target && target.role==='superadmin' && me.role!=='superadmin') fail_('forbidden','Only Super Admin can remove a Super Admin');
   var d = readTab_(tab_('Users'));
   for (var i = d.rows.length - 1; i >= 0; i--) if (s_(d.rows[i].email).trim().toLowerCase() === email) d.sh.deleteRow(d.rows[i]._row);
   requestUsers_=null;
